@@ -1,0 +1,13 @@
+package tv.tianyi.home;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+public class BootReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context c, Intent i) {
+        Intent s = new Intent(c, WatchService.class).putExtra("boot", true);
+        try { c.startForegroundService(s); } catch (Exception e) { try { c.startService(s); } catch (Exception ignored) { } }
+    }
+}

@@ -1,0 +1,5 @@
+build/
+private/
+*.keystore
+*.jks
+.DS_Store

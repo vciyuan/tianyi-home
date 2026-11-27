@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 公开版图标：天依蓝圆角底 + Material Symbols「music_note」(Apache License 2.0) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp" android:height="96dp"
+    android:viewportWidth="960" android:viewportHeight="960">
+  <path android:fillColor="#FF66CCFF"
+      android:pathData="M211,0 L749,0 Q960,0 960,211 L960,749 Q960,960 749,960 L211,960 Q0,960 0,749 L0,211 Q0,0 211,0 Z"/>
+  <group android:pivotX="480" android:pivotY="480" android:scaleX="0.62" android:scaleY="0.62">
+    <group android:translateY="960">
+      <path android:fillColor="#FFFFFFFF" android:pathData="M393-120q-63 0-106.5-43.5T243-270q0-63 43.5-106.5T393-420q28 0 50.5 8t39.5 22v-420q0-13 8.5-21.5T513-840h174q13 0 21.5 8.5T717-810v75q0 13-8.5 21.5T687-705H543v435q0 63-43.5 106.5T393-120Z"/>
+    </group>
+  </group>
+</vector>

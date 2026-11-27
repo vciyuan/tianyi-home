@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">天依桌面</string>
+    <string name="keys_desc">在任何界面长按菜单键打开天依桌面的快捷面板。短按菜单键保持原有功能。</string>
+</resources>
