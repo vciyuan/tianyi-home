@@ -78,16 +78,21 @@ public class WatchService extends Service {
         } catch (Exception ignored) { }
     }
 
-    /** AirPlay 接收端保活：它自带开机自启，这里只在它不在运行时补拉一次。 */
+    /**
+     * AirPlay 接收端保活。它自带开机自启（后台服务，不弹界面），所以开机后 5 分钟内不干预；
+     * 之后若它确实没在运行（被系统回收等），才通过打开它的界面拉起，并在 1.5 秒后立即回到原来的界面。
+     */
     private void keepAirplay() throws Exception {
+        if (android.os.SystemClock.elapsedRealtime() < 5 * 60_000L) return;
         if (System.currentTimeMillis() - lastAirplayCheck < 120_000) return;
         lastAirplayCheck = System.currentTimeMillis();
         if (!prefs().getBoolean("airplay_auto", true)) return;
         Adb adb = Adb.get(this);
-        if (adb.shell("pidof io.github.besliky.airplaytv").trim().isEmpty()) {
-            adb.shell("am start-foreground-service -n io.github.besliky.airplaytv/.service.ReceiverService || "
-                    + "(am start -n io.github.besliky.airplaytv/.ui.MainActivity && sleep 3 && input keyevent KEYCODE_HOME)");
-        }
+        if (!adb.shell("pidof io.github.besliky.airplaytv").trim().isEmpty()) return;
+        String fg = adb.shell("dumpsys activity activities | grep mResumedActivity");
+        if (!fg.contains("tv.tianyi.home/.MainActivity")) return;   // 只在停留在桌面时拉起，避免打断正在用的应用
+        log("airplay not running, relaunch");
+        adb.shell("am start -n io.github.besliky.airplaytv/.ui.MainActivity && sleep 1.5 && am start -n tv.tianyi.home/.MainActivity");
     }
 
     private final TvInputManager.TvInputCallback cb = new TvInputManager.TvInputCallback() {
