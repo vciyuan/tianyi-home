@@ -1,5 +1,7 @@
 # 天依桌面（Tianyi Home）
 
+**中文** | [English](README.en.md)
+
 一个为安卓电视写的轻量桌面（Launcher），不依赖 Gradle，安装包不到 100KB。
 在夏普 4T-Z70B6FA（安卓 9，32 位，CVTE T972 主板，无谷歌服务）上开发和实测。
 
