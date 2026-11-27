@@ -359,7 +359,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         ring.setStroke(px(6), Color.WHITE);
         card.setOnFocusChangeListener((v, has) -> {
             card.setForeground(has ? ring : null);
-            Ui.scale(card, has ? 1.01f : 1f, has ? 8 * u : 0);
+            Ui.scale(card, has ? 1.01f : 1f, 0);
             if (has) fname.setText(now != null ? now.title : "");
         });
         card.setPivotX(0);
@@ -610,7 +610,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         ring.setStroke(px(4), Color.WHITE);
         t.setOnFocusChangeListener((v, has) -> {
             t.setForeground(has ? ring : null);
-            Ui.scale(v, has ? 1.06f : 1f, has ? 12 * u : 0);
+            Ui.scale(v, has ? 1.06f : 1f, 0);
             if (has) fname.setText(e.label);
         });
         t.setOnClickListener(v -> open(e));

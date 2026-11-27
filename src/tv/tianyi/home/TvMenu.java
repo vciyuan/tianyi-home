@@ -165,7 +165,7 @@ public final class TvMenu {
                 GradientDrawable d = (GradientDrawable) ring.getBackground();
                 d.setStroke(m.px(has ? 6 : 3), has ? Color.WHITE : Ui.BLUE);
                 ring.setVisibility(has || isCur ? View.VISIBLE : View.INVISIBLE);
-                Ui.scale(v, has ? 1.05f : 1f, has ? 8 * Ui.u(a) : 0);
+                Ui.scale(v, has ? 1.05f : 1f, 0);
             });
             cell.setOnClickListener(v -> { m.dismiss(); pick.on(idx); });
             GridLayout.LayoutParams gp = new GridLayout.LayoutParams();
