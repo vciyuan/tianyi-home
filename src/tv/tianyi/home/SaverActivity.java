@@ -1,20 +1,20 @@
 package tv.tianyi.home;
 
+import android.animation.ObjectAnimator;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -24,10 +24,12 @@ import android.widget.TextView;
 import java.io.File;
 import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 
 /**
- * 屏保：壁纸文件夹缓慢推拉、交叉淡化轮播，左下大时钟和天气；
- * 有音乐在播放时，底部居中显示大字实时歌词。任意按键退出。
+ * 屏保（设计稿 04 + 审查建议）：
+ * 底部暗角高 620；时钟 150/300 左下（左 72 下 136）、日期天气 32/500；音乐块右下宽 760，当前句 44/700、上下句 34（55%）。
+ * 防烧屏：每次换壁纸时时钟块与歌词块左右互换，其间在 ±24px 内缓慢漂移，白字亮度 85%。任意键退出。
  */
 public class SaverActivity extends Activity implements MusicMonitor.Listener {
     public static volatile boolean showing;
@@ -36,10 +38,13 @@ public class SaverActivity extends Activity implements MusicMonitor.Listener {
     private int front;
     private List<File> files;
     private int idx;
+    private boolean swapped;
+    private LinearLayout infoBox, lyricBox;
     private TextView weather, songLine;
     private LyricsView lyrics;
-    private View lyricBox;
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Random rnd = new Random();
+    private static final int TEXT = 0xD9FFFFFF;   // 白 85%
 
     @Override
     protected void onCreate(Bundle b) {
@@ -47,7 +52,7 @@ public class SaverActivity extends Activity implements MusicMonitor.Listener {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        u = getResources().getDisplayMetrics().widthPixels / 1920f;
+        u = Ui.u(this);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
@@ -58,71 +63,90 @@ public class SaverActivity extends Activity implements MusicMonitor.Listener {
             root.addView(layers[i], new FrameLayout.LayoutParams(-1, -1));
         }
         View shade = new View(this);
-        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xB3000000, 0x00000000, 0x00000000}));
-        root.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xB8000000, 0x5C000000, 0x00000000}));
+        root.addView(shade, new FrameLayout.LayoutParams(-1, px(620), Gravity.BOTTOM));
 
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
+        infoBox = new LinearLayout(this);
+        infoBox.setOrientation(LinearLayout.VERTICAL);
         TextClock clock = new TextClock(this);
         clock.setFormat24Hour("HH:mm");
         clock.setFormat12Hour("HH:mm");
         clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, 150 * u);
-        clock.setTextColor(Color.WHITE);
-        clock.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
-        clock.setShadowLayer(20 * u, 0, 4 * u, 0x80000000);
+        clock.setTextColor(TEXT);
+        clock.setTypeface(Ui.weight(300));
         clock.setIncludeFontPadding(false);
+        clock.setShadowLayer(24 * u, 0, 2 * u, 0x66000000);
         TextClock date = new TextClock(this);
         date.setFormat24Hour("M月d日 EEEE");
         date.setFormat12Hour("M月d日 EEEE");
-        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, 34 * u);
-        date.setTextColor(0xE6FFFFFF);
-        date.setShadowLayer(12 * u, 0, 2 * u, 0x80000000);
-        weather = new TextView(this);
-        weather.setTextSize(TypedValue.COMPLEX_UNIT_PX, 30 * u);
-        weather.setTextColor(0xD9FFFFFF);
-        weather.setShadowLayer(12 * u, 0, 2 * u, 0x80000000);
-        info.addView(clock);
-        info.addView(date);
-        info.addView(weather);
-        FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(-2, -2);
-        il.gravity = Gravity.BOTTOM | Gravity.START;
-        il.leftMargin = px(90);
-        il.bottomMargin = px(80);
-        root.addView(info, il);
+        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, 32 * u);
+        date.setTypeface(Ui.weight(500));
+        date.setTextColor(TEXT);
+        date.setShadowLayer(24 * u, 0, 2 * u, 0x66000000);
+        weather = Ui.text(this, 28, 500, 0xB3FFFFFF);
+        weather.setShadowLayer(24 * u, 0, 2 * u, 0x66000000);
+        weather.setCompoundDrawablePadding(px(10));
+        infoBox.addView(clock);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-2, -2);
+        dl.topMargin = px(20);
+        infoBox.addView(date, dl);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-2, -2);
+        wl.topMargin = px(10);
+        infoBox.addView(weather, wl);
+        root.addView(infoBox, corner(true, 136));
 
-        LinearLayout lb = new LinearLayout(this);
-        lb.setOrientation(LinearLayout.VERTICAL);
-        lb.setGravity(Gravity.CENTER_HORIZONTAL);
-        songLine = new TextView(this);
-        songLine.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24 * u);
-        songLine.setTextColor(0xB3FFFFFF);
-        songLine.setSingleLine(true);
-        songLine.setEllipsize(TextUtils.TruncateAt.END);
+        lyricBox = new LinearLayout(this);
+        lyricBox.setOrientation(LinearLayout.VERTICAL);
+        lyricBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        songLine = Ui.text(this, 26, 500, 0xB3FFFFFF);
         songLine.setGravity(Gravity.CENTER);
-        songLine.setShadowLayer(10 * u, 0, 2 * u, 0x80000000);
-        lyrics = new LyricsView(this, u, 1.35f, true);
-        lb.addView(songLine, new LinearLayout.LayoutParams(-1, -2));
-        lb.addView(lyrics, new LinearLayout.LayoutParams(-1, px(250)));
-        lyricBox = lb;
+        songLine.setShadowLayer(24 * u, 0, 2 * u, 0x66000000);
+        android.graphics.drawable.Drawable note = getDrawable(R.drawable.ic_music_note).mutate();
+        note.setBounds(0, 0, px(28), px(28));
+        note.setTint(0xB3FFFFFF);
+        songLine.setCompoundDrawables(note, null, null, null);
+        songLine.setCompoundDrawablePadding(px(10));
+        lyrics = new LyricsView(this, new LyricsView.Style().sizes(44, 34, 28).gap(10).fade(55, 25).center(true).maxLines(2).edge(0.18f));
+        lyricBox.addView(songLine, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, px(260));
+        ll.topMargin = px(20);
+        lyricBox.addView(lyrics, ll);
         lyricBox.setVisibility(View.GONE);
-        FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(px(1000), -2);
-        ll.gravity = Gravity.BOTTOM | Gravity.END;
-        ll.rightMargin = px(90);
-        ll.bottomMargin = px(80);
-        root.addView(lyricBox, ll);
+        FrameLayout.LayoutParams lbl = corner(false, 72);
+        lbl.width = px(760);
+        root.addView(lyricBox, lbl);
 
-        if (getSharedPreferences("home", MODE_PRIVATE).getBoolean("demo", false)) root.setBackground(MainActivity.demoBg());
-        files = getSharedPreferences("home", MODE_PRIVATE).getBoolean("demo", false) ? new java.util.ArrayList<>() : saverFiles();
+        boolean demo = getSharedPreferences("home", MODE_PRIVATE).getBoolean("demo", false);
+        if (demo) root.setBackground(MainActivity.demoBg());
+        files = demo ? new java.util.ArrayList<>() : saverFiles();
         Collections.shuffle(files);
         ui.post(next);
-        weather.setCompoundDrawablePadding(px(10));
-        Weather.show(this, weather, px(34));
-        Weather.refresh(this, false, () -> Weather.show(this, weather, px(34)));
+        ui.post(drift);
+        Weather.show(this, weather, px(32));
+        Weather.refresh(this, false, () -> Weather.show(this, weather, px(32)));
     }
 
     private int px(float v) { return Math.round(v * u); }
 
-    /** 屏保沿用桌面壁纸库（已排除的不显示），随机顺序。 */
+    private FrameLayout.LayoutParams corner(boolean left, float bottom) {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | (left ? Gravity.START : Gravity.END));
+        lp.leftMargin = lp.rightMargin = px(72);
+        lp.bottomMargin = px(bottom);
+        return lp;
+    }
+
+    /** 时钟块与歌词块左右互换。 */
+    private void swapSides() {
+        swapped = !swapped;
+        FrameLayout.LayoutParams a = (FrameLayout.LayoutParams) infoBox.getLayoutParams();
+        FrameLayout.LayoutParams b = (FrameLayout.LayoutParams) lyricBox.getLayoutParams();
+        a.gravity = Gravity.BOTTOM | (swapped ? Gravity.END : Gravity.START);
+        b.gravity = Gravity.BOTTOM | (swapped ? Gravity.START : Gravity.END);
+        infoBox.setGravity(swapped ? Gravity.END : Gravity.START);
+        infoBox.setLayoutParams(a);
+        lyricBox.setLayoutParams(b);
+    }
+
     private List<File> saverFiles() {
         List<File> l = new java.util.ArrayList<>();
         for (String s : new WallEngine(this).pool()) l.add(new File(s));
@@ -138,7 +162,19 @@ public class SaverActivity extends Activity implements MusicMonitor.Listener {
                     ui.post(() -> show(bm));
                 }).start();
             }
-            ui.postDelayed(this, 40_000);
+            if (idx > 1) swapSides();
+            ui.postDelayed(this, 60_000);
+        }
+    };
+
+    /** 在 ±24px 内缓慢漂移。 */
+    private final Runnable drift = new Runnable() {
+        @Override public void run() {
+            for (View v : new View[]{infoBox, lyricBox}) {
+                v.animate().translationX((rnd.nextFloat() * 2 - 1) * px(24)).translationY((rnd.nextFloat() * 2 - 1) * px(24))
+                        .setDuration(20_000).setInterpolator(new LinearInterpolator()).start();
+            }
+            ui.postDelayed(this, 20_000);
         }
     };
 
@@ -147,15 +183,14 @@ public class SaverActivity extends Activity implements MusicMonitor.Listener {
         ImageView in = layers[1 - front], out = layers[front];
         front = 1 - front;
         in.setImageBitmap(bm);
-        in.setScaleX(1f);
-        in.setScaleY(1f);
-        android.animation.ObjectAnimator.ofFloat(in, "alpha", in.getAlpha(), 1f).setDuration(2500).start();
-        android.animation.ObjectAnimator.ofFloat(out, "alpha", out.getAlpha(), 0f).setDuration(2500).start();
-        android.animation.ObjectAnimator zx = android.animation.ObjectAnimator.ofFloat(in, "scaleX", 1f, 1.08f);
-        android.animation.ObjectAnimator zy = android.animation.ObjectAnimator.ofFloat(in, "scaleY", 1f, 1.08f);
-        zx.setDuration(42_000); zy.setDuration(42_000);
-        zx.setInterpolator(new android.view.animation.LinearInterpolator());
-        zy.setInterpolator(new android.view.animation.LinearInterpolator());
+        ObjectAnimator.ofFloat(in, "alpha", in.getAlpha(), 1f).setDuration(1800).start();
+        ObjectAnimator.ofFloat(out, "alpha", out.getAlpha(), 0f).setDuration(1800).start();
+        boolean zoomIn = idx % 2 == 1;   // 相邻两张方向相反
+        ObjectAnimator zx = ObjectAnimator.ofFloat(in, "scaleX", zoomIn ? 1f : 1.08f, zoomIn ? 1.08f : 1f);
+        ObjectAnimator zy = ObjectAnimator.ofFloat(in, "scaleY", zoomIn ? 1f : 1.08f, zoomIn ? 1.08f : 1f);
+        zx.setDuration(62_000); zy.setDuration(62_000);
+        zx.setInterpolator(new LinearInterpolator());
+        zy.setInterpolator(new LinearInterpolator());
         zx.start(); zy.start();
     }
 
@@ -181,13 +216,13 @@ public class SaverActivity extends Activity implements MusicMonitor.Listener {
         lyrics.setNow(n);
         if (n == null || n.state == 2) { lyricBox.setVisibility(View.GONE); return; }
         lyricBox.setVisibility(View.VISIBLE);
-        songLine.setText("♪ " + n.title + " — " + n.artist);
+        songLine.setText(n.title + " — " + n.artist);
     }
 
     @Override
     public void onSong(Music.Song s) {
         if (s == null) lyrics.setData(null, "");
-        else lyrics.setData(s.lines, s.failed ? "正在获取歌词…" : s.lines.isEmpty() ? "纯音乐，请欣赏" : "");
+        else lyrics.setData(s.lines, s.failed ? "" : s.lines.isEmpty() ? "纯音乐，请欣赏" : "");
     }
 
     @Override

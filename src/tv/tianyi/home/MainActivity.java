@@ -2,7 +2,6 @@ package tv.tianyi.home;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -14,10 +13,9 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -31,9 +29,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
-import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextClock;
@@ -50,6 +46,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * 桌面首页（设计稿 01）：设备名、时钟天气、正在播放卡片、常用磁贴排；按下进入全部应用网格。
+ * 所有尺寸为 1920 画布 px（经 px() 换算）。
+ */
 public class MainActivity extends Activity implements MusicMonitor.Listener {
     private static final int COLS = 5;
     static final String[] DEFAULT_DOCK = {"com.netease.cloudmusic.tv", "com.xiaodianshi.tv.yst",
@@ -59,10 +59,14 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
             "io.github.besliky.airplaytv"};
     static final String[] FOLDER_PRESETS = {"影音", "工具", "游戏", "系统", "其他"};
 
+    // 设计稿尺寸
+    private static final float SIDE = 72, DOCK_W = 300, DOCK_H = 170, DOCK_GAP = 28;
+    private static final float GRID_W = 318, GRID_H = 179, GRID_GAP_X = 40, GRID_GAP_Y = 48;
+
     private float u;
-    private FrameLayout root;
+    private FrameLayout root, gridDim;
     private LinearLayout content, dockRow, card;
-    private TextView fname, hint, mSrc, mTitle, mArtist, mCur, mDur, weather;
+    private TextView fname, mSrc, mTitle, mArtist, mCur, mDur, weather, gridTitle;
     private ImageView mCover;
     private Bar mBar;
     private LyricsView lyrics;
@@ -79,7 +83,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
     static final class Entry {
         String key, label, pkg, folder;
         Intent launch;
-        Drawable icon, banner;
+        Drawable icon;
         int color;
         List<Entry> members;
     }
@@ -91,7 +95,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         super.onCreate(b);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        u = getResources().getDisplayMetrics().widthPixels / 1920f;
+        u = Ui.u(this);
         prefs = getSharedPreferences("home", MODE_PRIVATE);
         migrate();
         buildUi();
@@ -108,7 +112,6 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         selfGrant();
     }
 
-    /** 偏好设置迁移：首次安装写默认值；v2 起 AirPlay 不上首页、HDMI 移到快捷面板、YouTube 进常用。 */
     private void migrate() {
         int ver = prefs.getInt("ver", 0);
         if (!prefs.contains("dock")) {
@@ -127,7 +130,6 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         }
     }
 
-    /** 通过本机 ADB 给自己授予读取存储（壁纸、海报）权限。 */
     private void selfGrant() {
         if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) return;
         new Thread(() -> {
@@ -149,8 +151,8 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         current = new java.lang.ref.WeakReference<>(this);
         wall.resume();
         ui.post(tick);
-        Weather.show(this, weather, px(26));
-        Weather.refresh(this, false, () -> Weather.show(this, weather, px(26)));
+        Weather.show(this, weather, px(32));
+        Weather.refresh(this, false, () -> Weather.show(this, weather, px(32)));
     }
 
     @Override
@@ -170,17 +172,16 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
     @Override
     public void onWindowFocusChanged(boolean has) {
         super.onWindowFocusChanged(has);
-        if (has && (getCurrentFocus() == null || getCurrentFocus() == card)) focusDock(0);
+        if (has && !TvMenu.anyOpen() && (getCurrentFocus() == null || getCurrentFocus() == card)) focusDock(0);
     }
 
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         applyDemo(i);
-        focusDock(0);
+        if (!TvMenu.anyOpen()) focusDock(0);
     }
 
-    /** 演示背景（截图用）：用天依蓝渐变代替系统壁纸。am start ... --ez demo true/false */
     static GradientDrawable demoBg() {
         return new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF1B2A6B, 0xFF3A7BD5, 0xFF66CCFF});
     }
@@ -189,7 +190,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         if (i == null || !i.hasExtra("demo")) return;
         boolean on = i.getBooleanExtra("demo", false);
         prefs.edit().putBoolean("demo", on).apply();
-        root.setBackground(on ? demoBg() : new android.graphics.drawable.ColorDrawable(Color.BLACK));
+        root.setBackground(on ? demoBg() : new ColorDrawable(Color.BLACK));
         wall.setVisibility(on ? View.GONE : View.VISIBLE);
     }
 
@@ -197,8 +198,16 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
     public void onBackPressed() { focusDock(0); }
 
     @Override
+    public boolean dispatchKeyEvent(KeyEvent ev) {
+        return super.dispatchKeyEvent(ev);
+    }
+
+    @Override
     public boolean onKeyDown(int code, KeyEvent ev) {
         if (code == KeyEvent.KEYCODE_MENU) {
+            View f = getCurrentFocus();
+            Object k = f == null ? null : f.getTag();
+            if (k instanceof String && entries.containsKey(k)) { menu(entries.get(k)); return true; }
             startActivity(new Intent(this, PanelActivity.class));
             return true;
         }
@@ -216,17 +225,6 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         return lp;
     }
 
-    private TextView text(float size, int color, boolean bold) {
-        TextView t = new TextView(this);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * u);
-        t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setSingleLine(true);
-        t.setEllipsize(TextUtils.TruncateAt.END);
-        t.setShadowLayer(8 * u, 0, 2 * u, 0x66000000);
-        return t;
-    }
-
     private void buildUi() {
         root = new FrameLayout(this);
         root.setClipChildren(false);
@@ -235,19 +233,25 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         wall = new WallView(this);
         root.addView(wall, new FrameLayout.LayoutParams(-1, -1));
 
+        // 压暗：顶部高 300 黑 42% → 0；底部高 460 黑 55% → 0
         View topShade = new View(this);
-        topShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x66000000, 0x00000000}));
-        root.addView(topShade, at(0, 0, ViewGroup.LayoutParams.MATCH_PARENT, 280));
+        topShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x6B000000, 0x00000000}));
+        root.addView(topShade, at(0, 0, -1, 300));
         View botShade = new View(this);
-        botShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0x99000000, 0x00000000}));
-        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(560));
+        botShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0x8C000000, 0x00000000}));
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-1, px(460));
         bl.gravity = Gravity.BOTTOM;
         root.addView(botShade, bl);
+        // 全部应用：整屏压暗黑 24%
+        gridDim = new FrameLayout(this);
+        gridDim.setBackgroundColor(0x3D000000);
+        gridDim.setAlpha(0f);
+        root.addView(gridDim, new FrameLayout.LayoutParams(-1, -1));
 
         String name = Settings.Global.getString(getContentResolver(), "device_name");
-        TextView brand = text(26, 0xD9FFFFFF, true);
+        TextView brand = Ui.shadow(Ui.text(this, 28, 500, Color.WHITE));
         brand.setText(TextUtils.isEmpty(name) ? "天依桌面" : name);
-        root.addView(brand, at(72, 44, 800, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(brand, at(SIDE, 72, 800, -2));
 
         LinearLayout clockBox = new LinearLayout(this);
         clockBox.setOrientation(LinearLayout.VERTICAL);
@@ -255,65 +259,55 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         TextClock clock = new TextClock(this);
         clock.setFormat24Hour("HH:mm");
         clock.setFormat12Hour("HH:mm");
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, 64 * u);
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, 104 * u);
         clock.setTextColor(Color.WHITE);
-        clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        clock.setShadowLayer(10 * u, 0, 2 * u, 0x66000000);
+        clock.setTypeface(Ui.weight(300));
+        clock.setIncludeFontPadding(false);
+        clock.setShadowLayer(16 * u, 0, 2 * u, 0x66000000);
         TextClock date = new TextClock(this);
         date.setFormat24Hour("M月d日 EEEE");
         date.setFormat12Hour("M月d日 EEEE");
-        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, 22 * u);
-        date.setTextColor(0xBFFFFFFF);
-        date.setShadowLayer(8 * u, 0, 2 * u, 0x66000000);
-        weather = text(22, 0xBFFFFFFF, false);
-        weather.setCompoundDrawablePadding(px(8));
-        LinearLayout.LayoutParams endLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        endLp.gravity = Gravity.END;
-        clockBox.addView(clock, endLp);
-        clockBox.addView(date, new LinearLayout.LayoutParams(endLp));
-        weather.setGravity(Gravity.END);
-        weather.setEllipsize(null);
-        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        wl.gravity = Gravity.END;
-        weather.setSingleLine(true);
+        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, 28 * u);
+        date.setTypeface(Ui.weight(500));
+        date.setTextColor(Color.WHITE);
+        date.setShadowLayer(16 * u, 0, 2 * u, 0x66000000);
+        weather = Ui.shadow(Ui.text(this, 26, 500, 0xC7FFFFFF));
+        weather.setCompoundDrawablePadding(px(10));
+        LinearLayout.LayoutParams end = new LinearLayout.LayoutParams(-2, -2);
+        end.gravity = Gravity.END;
+        clockBox.addView(clock, end);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(end);
+        dl.topMargin = px(28);
+        clockBox.addView(date, dl);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(end);
+        wl.topMargin = px(12);
         clockBox.addView(weather, wl);
-        FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cl.gravity = Gravity.END | Gravity.TOP;
-        cl.topMargin = px(36);
-        cl.rightMargin = px(72);
+        FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP);
+        cl.topMargin = px(52);
+        cl.rightMargin = px(SIDE);
         root.addView(clockBox, cl);
 
         buildCard();
 
-        fname = text(44, Color.WHITE, true);
-        root.addView(fname, at(72, 690, 1200, ViewGroup.LayoutParams.WRAP_CONTENT));
+        fname = Ui.shadow(Ui.text(this, 48, 600, Color.WHITE));
+        root.addView(fname, at(SIDE, 738 - 48, 1400, -2));
 
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setClipChildren(false);
         content.setClipToPadding(false);
-        root.addView(content, at(0, 770, ViewGroup.LayoutParams.MATCH_PARENT, 4000));
-
-        hint = text(20, 0x8CFFFFFF, false);
-        hint.setGravity(Gravity.CENTER);
-        hint.setVisibility(View.GONE);
-        FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hl.gravity = Gravity.BOTTOM;
-        hl.bottomMargin = px(36);
-        root.addView(hint, hl);
+        root.addView(content, at(0, 826, -1, 4000));
 
         root.getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) -> onFocusMoved(newF));
     }
 
+    /** 音乐卡片：宽 760 · 左 72 上 196 · 内边距 32 · r28 · #121212 52%。 */
     private void buildCard() {
         card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(px(28), px(24), px(28), px(20));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x8C14141C);
-        bg.setCornerRadius(28 * u);
-        bg.setStroke(Math.max(1, px(1.5f)), 0x26FFFFFF);
-        card.setBackground(bg);
+        card.setPadding(px(32), px(32), px(32), px(24));
+        card.setBackground(Ui.glass(this, 0x85121212, 28));
+        card.setElevation(px(16));
         card.setFocusable(true);
         card.setVisibility(View.GONE);
 
@@ -321,49 +315,54 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         head.setGravity(Gravity.CENTER_VERTICAL);
         mCover = new ImageView(this);
         mCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        mCover.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF66CCFF, 0xFFFFD36E}));
-        mCover.setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 16 * u); }
-        });
-        mCover.setClipToOutline(true);
+        mCover.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF9BE8DC, Ui.BLUE, 0xFFF7BFDC}));
+        Ui.round(mCover, 20);
         head.addView(mCover, new LinearLayout.LayoutParams(px(120), px(120)));
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        il.leftMargin = px(22);
-        mSrc = text(18, 0x99FFFFFF, false);
-        mTitle = text(34, Color.WHITE, true);
-        mArtist = text(22, 0xBFFFFFFF, false);
+        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(0, -2, 1);
+        il.leftMargin = px(28);
+        mSrc = Ui.text(this, 24, 500, Ui.white(72));
+        mTitle = Ui.text(this, 36, 600, Color.WHITE);
+        mArtist = Ui.text(this, 26, 500, Ui.white(72));
         mBar = new Bar(this);
         LinearLayout times = new LinearLayout(this);
-        mCur = text(16, 0x99FFFFFF, false);
-        mDur = text(16, 0x99FFFFFF, false);
+        mCur = Ui.text(this, 24, 400, Ui.white(72));
+        mDur = Ui.text(this, 24, 400, Ui.white(72));
         mDur.setGravity(Gravity.END);
-        times.addView(mCur, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        times.addView(mDur, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        times.addView(mCur, new LinearLayout.LayoutParams(0, -2, 1));
+        times.addView(mDur, new LinearLayout.LayoutParams(0, -2, 1));
         info.addView(mSrc);
-        info.addView(mTitle);
-        info.addView(mArtist);
-        LinearLayout.LayoutParams bpl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(6));
-        bpl.topMargin = px(14);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
+        tl.topMargin = px(8);
+        info.addView(mTitle, tl);
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, -2);
+        al.topMargin = px(6);
+        info.addView(mArtist, al);
+        LinearLayout.LayoutParams bpl = new LinearLayout.LayoutParams(-1, px(6));
+        bpl.topMargin = px(16);
         info.addView(mBar, bpl);
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tl.topMargin = px(4);
-        info.addView(times, tl);
+        LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(-1, -2);
+        xl.topMargin = px(8);
+        info.addView(times, xl);
         head.addView(info, il);
         card.addView(head);
 
-        lyrics = new LyricsView(this, u);
-        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(176));
+        lyrics = new LyricsView(this, new LyricsView.Style().sizes(32, 26, 24).gap(16).fade(55, 30, 15).edge(0.2f));
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, px(190));
         ll.topMargin = px(16);
         card.addView(lyrics, ll);
 
+        final GradientDrawable ring = new GradientDrawable();
+        ring.setCornerRadius(28 * u);
+        ring.setStroke(px(6), Color.WHITE);
         card.setOnFocusChangeListener((v, has) -> {
-            GradientDrawable g = (GradientDrawable) card.getBackground();
-            g.setStroke(has ? px(3) : Math.max(1, px(1.5f)), has ? 0xE6FFFFFF : 0x26FFFFFF);
+            card.setForeground(has ? ring : null);
+            Ui.scale(card, has ? 1.02f : 1f, has ? 28 * u : 0);
             if (has) fname.setText(now != null ? now.title : "");
         });
+        card.setPivotX(0);
         card.setOnClickListener(v -> startActivity(new Intent(this, LyricsActivity.class)));
         card.setOnLongClickListener(v -> { MusicMonitor.get(this).media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); return true; });
         card.setOnKeyListener((v, code, ev) -> {
@@ -372,10 +371,10 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
             if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { MusicMonitor.get(this).media(KeyEvent.KEYCODE_MEDIA_NEXT); return true; }
             return false;
         });
-        root.addView(card, at(72, 140, 760, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(card, at(SIDE, 196, 760, -2));
     }
 
-    /** 进度条 */
+    /** 进度条：高 6 · 轨道白 22% · 进度天依蓝。 */
     static final class Bar extends View {
         float frac;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -383,10 +382,10 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         Bar(Context c) { super(c); }
         @Override protected void onDraw(Canvas c) {
             float h = getHeight(), w = getWidth();
-            p.setColor(0x2EFFFFFF);
+            p.setColor(Ui.white(22));
             r.set(0, 0, w, h);
             c.drawRoundRect(r, h / 2, h / 2, p);
-            p.setColor(Color.WHITE);
+            p.setColor(Ui.BLUE);
             r.set(0, 0, Math.max(h, w * Math.min(1f, Math.max(0f, frac))), h);
             c.drawRoundRect(r, h / 2, h / 2, p);
         }
@@ -405,7 +404,6 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
 
     private Set<String> hidden() { return new HashSet<>(prefs.getStringSet("hidden", Collections.<String>emptySet())); }
 
-    /** 扫描已安装应用（电视版入口优先），供桌面和快捷面板共用。 */
     static Map<String, Entry> scanApps(Context c) {
         Map<String, Entry> m = new LinkedHashMap<>();
         PackageManager pm = c.getPackageManager();
@@ -420,9 +418,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
                 e.launch = new Intent(Intent.ACTION_MAIN).addCategory(cat)
                         .setComponent(new ComponentName(pkg, ri.activityInfo.name))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                if (Intent.CATEGORY_LEANBACK_LAUNCHER.equals(cat)) e.banner = ri.activityInfo.loadBanner(pm);
                 e.icon = ri.loadIcon(pm);
-                e.color = tint(e.icon);
                 m.put(pkg, e);
             }
         }
@@ -437,7 +433,6 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
             e.key = "folder:" + f;
             e.label = f;
             e.folder = f;
-            e.color = 0xFF3F4A5C;
             e.members = new ArrayList<>();
             for (String k : list("f:" + f)) if (entries.containsKey(k)) e.members.add(entries.get(k));
             entries.put(e.key, e);
@@ -450,30 +445,6 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         return s;
     }
 
-    /** 从图标取主色并压暗，作为磁贴底色。 */
-    static int tint(Drawable d) {
-        try {
-            Bitmap b = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(b);
-            d.setBounds(0, 0, 24, 24);
-            d.draw(c);
-            long r = 0, g = 0, bl = 0, n = 0;
-            for (int y = 0; y < 24; y++) for (int x = 0; x < 24; x++) {
-                int px = b.getPixel(x, y);
-                if (Color.alpha(px) < 200) continue;
-                r += Color.red(px); g += Color.green(px); bl += Color.blue(px); n++;
-            }
-            if (n == 0) return 0xFF3A3A44;
-            float[] hsv = new float[3];
-            Color.RGBToHSV((int) (r / n), (int) (g / n), (int) (bl / n), hsv);
-            hsv[1] = Math.min(hsv[1], 0.7f);
-            hsv[2] = Math.min(Math.max(hsv[2], 0.35f), 0.62f);
-            return Color.HSVToColor(hsv);
-        } catch (Exception e) {
-            return 0xFF3A3A44;
-        }
-    }
-
     private void reload() {
         View f = getCurrentFocus();
         Object focusedKey = f == null ? null : f.getTag();
@@ -482,16 +453,18 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         content.removeAllViews();
         dockTiles.clear();
 
-        dockRow = row();
+        dockRow = row(DOCK_GAP);
         List<String> dock = new ArrayList<>();
         for (String k : list("dock")) if (entries.containsKey(k) && !inF.contains(k)) dock.add(k);
-        for (String k : dock) dockTiles.add(addTile(dockRow, entries.get(k)));
-        content.addView(dockRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(200)));
+        for (String k : dock) dockTiles.add(addTile(dockRow, entries.get(k), DOCK_W, DOCK_H, DOCK_GAP));
+        if (!dockTiles.isEmpty()) dockTiles.get(0).setPivotX(0);   // 行首磁贴以左缘为缩放原点，不越出安全区
+        content.addView(dockRow, new LinearLayout.LayoutParams(-1, px(DOCK_H)));
 
-        TextView title = text(28, 0xD9FFFFFF, true);
-        title.setText("全部应用");
-        title.setPadding(px(72), px(150), 0, px(18));
-        content.addView(title);
+        // 全部应用：标题距网格 58（204 → 262）
+        gridTitle = Ui.shadow(Ui.text(this, 28, 500, Ui.white(85)));
+        gridTitle.setText("全部应用");
+        gridTitle.setPadding(px(SIDE), px(260), 0, px(30));
+        content.addView(gridTitle);
 
         List<String> rest = new ArrayList<>();
         for (String k : list("order")) if (entries.containsKey(k) && !dock.contains(k) && !hid.contains(k) && !inF.contains(k)) rest.add(k);
@@ -508,16 +481,18 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
             Entry h = new Entry();
             h.key = "#hidden";
             h.label = "已隐藏（" + hiddenCount + "）";
-            h.color = 0xFF3A3A44;
             grid.add(h);
         }
         LinearLayout r = null;
         for (int i = 0; i < grid.size(); i++) {
             if (i % COLS == 0) {
-                r = row();
-                content.addView(r, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(204)));
+                r = row(GRID_GAP_X);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, px(GRID_H));
+                lp.bottomMargin = px(GRID_GAP_Y);
+                content.addView(r, lp);
             }
-            addTile(r, grid.get(i));
+            View t = addTile(r, grid.get(i), GRID_W, GRID_H, GRID_GAP_X);
+            if (i % COLS == 0) t.setPivotX(0);
         }
 
         View target = focusedKey == null ? null : content.findViewWithTag(focusedKey);
@@ -525,11 +500,11 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         else if (!dockTiles.isEmpty()) dockTiles.get(0).requestFocus();
     }
 
-    private LinearLayout row() {
+    private LinearLayout row(float gap) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(px(72), 0, px(72), 0);
+        r.setPadding(px(SIDE), 0, px(SIDE), 0);
         r.setClipChildren(false);
         r.setClipToPadding(false);
         return r;
@@ -540,124 +515,112 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         if (path == null || !new File(path).exists()) return null;
         Bitmap b = posterCache.get(path);
         if (b == null) {
-            b = Wallpapers.decode(path, px(300) * 2, px(170) * 2);
+            b = Wallpapers.decode(path, px(DOCK_W) * 2, px(DOCK_H) * 2);
             if (b != null) posterCache.put(path, b);
         }
         return b;
     }
 
-    private View addTile(LinearLayout parent, final Entry e) {
-        FrameLayout t = new FrameLayout(this);
+    /**
+     * 磁贴：#121212 48% 玻璃 · r24。图标磁贴：图标 72 r20 + 名称 24/500 间距 14；
+     * 海报磁贴：底部压暗 104 黑 62% + 左下小图标 40 r12 + 名称；文件夹：2×2 小图标 34 r10；已隐藏：#121212 32%。
+     * 焦点：放大 1.1 · 描边 6 白 · 天依蓝光晕 + 投影。
+     */
+    private View addTile(LinearLayout parent, final Entry e, float w, float h, float gap) {
+        final FrameLayout t = new FrameLayout(this);
         t.setTag(e.key);
         t.setFocusable(true);
-        t.setClipToOutline(true);
-        t.setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 22 * u); }
-        });
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{lighten(e.color), e.color});
-        bg.setCornerRadius(22 * u);
-        t.setBackground(bg);
-        Bitmap post = poster(e.key);
+        boolean isHidden = "#hidden".equals(e.key);
+        t.setBackground(Ui.glass(this, isHidden ? 0x52121212 : 0x7A121212, 24));
+        Ui.round(t, 24);
+        Bitmap post = e.pkg != null ? poster(e.key) : null;
         if (post != null) {
             ImageView pv = new ImageView(this);
             pv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             pv.setImageBitmap(post);
             t.addView(pv, new FrameLayout.LayoutParams(-1, -1));
             View sh = new View(this);
-            sh.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xCC000000, 0x00000000}));
-            FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, px(110));
-            sp.gravity = Gravity.BOTTOM;
-            t.addView(sh, sp);
+            sh.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0x9E000000, 0x00000000}));
+            t.addView(sh, new FrameLayout.LayoutParams(-1, px(104), Gravity.BOTTOM));
             LinearLayout lab = new LinearLayout(this);
             lab.setGravity(Gravity.CENTER_VERTICAL);
-            if (e.icon != null) {
-                ImageView iv = new ImageView(this);
-                iv.setImageDrawable(e.icon);
-                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                round(iv, 0.22f);
-                lab.addView(iv, new LinearLayout.LayoutParams(px(44), px(44)));
-            }
-            TextView tv = text(22, Color.WHITE, true);
+            ImageView iv = new ImageView(this);
+            iv.setImageDrawable(e.icon);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            Ui.round(iv, 12);
+            lab.addView(iv, new LinearLayout.LayoutParams(px(40), px(40)));
+            TextView tv = Ui.text(this, 24, 500, Color.WHITE);
             tv.setText(e.label);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
-            tp.leftMargin = px(10);
+            tp.leftMargin = px(12);
             lab.addView(tv, tp);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2);
-            lp.gravity = Gravity.BOTTOM;
-            lp.leftMargin = px(16);
-            lp.bottomMargin = px(14);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+            lp.leftMargin = px(18);
+            lp.bottomMargin = px(16);
             t.addView(lab, lp);
         } else {
-            // 图标与文字作为整体，在磁贴内水平、垂直居中
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setGravity(Gravity.CENTER);
             if (e.members != null) {
-                LinearLayout icons = new LinearLayout(this);
-                icons.setGravity(Gravity.CENTER);
-                for (int i = 0; i < Math.min(4, e.members.size()); i++) {
-                    ImageView iv = new ImageView(this);
-                    iv.setImageDrawable(e.members.get(i).icon);
-                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    round(iv, 0.22f);
-                    LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(px(52), px(52));
-                    ip.leftMargin = ip.rightMargin = px(5);
-                    icons.addView(iv, ip);
+                LinearLayout g = new LinearLayout(this);
+                g.setOrientation(LinearLayout.VERTICAL);
+                for (int rr = 0; rr < 2; rr++) {
+                    LinearLayout line = new LinearLayout(this);
+                    for (int cc = 0; cc < 2; cc++) {
+                        int idx = rr * 2 + cc;
+                        View iv;
+                        if (idx < e.members.size()) {
+                            ImageView im = new ImageView(this);
+                            im.setImageDrawable(e.members.get(idx).icon);
+                            im.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                            iv = im;
+                        } else {
+                            iv = new View(this);
+                            iv.setBackground(Ui.solid(this, Ui.white(12), 10));
+                        }
+                        Ui.round(iv, 10);
+                        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(px(34), px(34));
+                        ip.setMargins(px(3), px(3), px(3), px(3));
+                        line.addView(iv, ip);
+                    }
+                    g.addView(line);
                 }
-                col.addView(icons, new LinearLayout.LayoutParams(-2, px(84)));
+                col.addView(g, new LinearLayout.LayoutParams(-2, px(80)));
+            } else if (isHidden) {
+                col.addView(Ui.icon(this, R.drawable.ic_visibility_off, Ui.white(78)), new LinearLayout.LayoutParams(px(56), px(56)));
             } else if (e.icon != null) {
                 ImageView iv = new ImageView(this);
                 iv.setImageDrawable(e.icon);
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                round(iv, 0.22f);
-                col.addView(iv, new LinearLayout.LayoutParams(px(84), px(84)));
-            } else {
-                ImageView g = new ImageView(this);
-                g.setImageResource("#hidden".equals(e.key) ? R.drawable.ic_more_horiz : R.drawable.ic_folder);
-                g.setImageTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-                col.addView(g, new LinearLayout.LayoutParams(px(84), px(84)));
+                Ui.round(iv, 20);
+                col.addView(iv, new LinearLayout.LayoutParams(px(72), px(72)));
             }
-            TextView lab = text(22, Color.WHITE, true);
+            TextView lab = Ui.text(this, 24, 500, isHidden ? Ui.white(78) : Color.WHITE);
             lab.setText(e.members != null ? e.label + "（" + e.members.size() + "）" : e.label);
             lab.setGravity(Gravity.CENTER);
-            lab.setIncludeFontPadding(false);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = px(12);
+            lp.topMargin = px(14);
             lp.leftMargin = lp.rightMargin = px(12);
             col.addView(lab, lp);
-            t.addView(col, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+            t.addView(col, new FrameLayout.LayoutParams(-1, -1));
         }
-        GradientDrawable ring = new GradientDrawable();
-        ring.setCornerRadius(22 * u);
-        ring.setStroke(px(4), Color.WHITE);
+        final GradientDrawable ring = new GradientDrawable();
+        ring.setCornerRadius(24 * u);
+        ring.setStroke(px(6), Color.WHITE);
+        t.setOutlineAmbientShadowColor(Ui.BLUE);
+        t.setOutlineSpotShadowColor(Ui.BLUE);
         t.setOnFocusChangeListener((v, has) -> {
-            v.animate().scaleX(has ? 1.12f : 1f).scaleY(has ? 1.12f : 1f).translationZ(has ? 24 * u : 0).setDuration(180).start();
-            ((FrameLayout) v).setForeground(has ? ring : null);
+            t.setForeground(has ? ring : null);
+            Ui.scale(v, has ? 1.1f : 1f, has ? 44 * u : 0);
             if (has) fname.setText(e.label);
         });
         t.setOnClickListener(v -> open(e));
         t.setOnLongClickListener(v -> { menu(e); return true; });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(300), px(170));
-        lp.rightMargin = px(34);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(w), px(h));
+        lp.rightMargin = px(gap);
         parent.addView(t, lp);
         return t;
-    }
-
-    /** 给图标加圆角（半径约为边长的 22%，接近手机 App 图标）。 */
-    static void round(View v, final float ratio) {
-        v.setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View x, Outline o) {
-                o.setRoundRect(0, 0, x.getWidth(), x.getHeight(), Math.min(x.getWidth(), x.getHeight()) * ratio);
-            }
-        });
-        v.setClipToOutline(true);
-    }
-
-    private static int lighten(int c) {
-        float[] hsv = new float[3];
-        Color.colorToHSV(c, hsv);
-        hsv[2] = Math.min(1f, hsv[2] + 0.12f);
-        return Color.HSVToColor(hsv);
     }
 
     private void open(Entry e) {
@@ -666,297 +629,204 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         try { startActivity(e.launch); } catch (Exception ex) { reload(); }
     }
 
+    // ---------------------------------------------------------------- 弹窗（自绘，见 TvMenu）
+
     private void openFolder(final Entry f) {
-        final List<String> items = new ArrayList<>();
-        for (Entry m : f.members) items.add(m.label);
-        for (Entry m : f.members) items.add("移出文件夹：" + m.label);
-        if (items.isEmpty()) items.add("（空文件夹，长按应用选择「移入文件夹」）");
-        dialog(f.label, items, which -> {
-            if (f.members.isEmpty()) return;
-            if (which < f.members.size()) { open(f.members.get(which)); return; }
-            Entry m = f.members.get(which - f.members.size());
+        List<TvMenu.Row> rows = new ArrayList<>();
+        for (final Entry m : f.members) rows.add(new TvMenu.Row(0, m.label, () -> open(m)).iconDrawable(m.icon));
+        for (final Entry m : f.members) rows.add(new TvMenu.Row(R.drawable.ic_drive_file_move, "移出：" + m.label, () -> {
             List<String> l = list("f:" + f.folder);
             l.remove(m.key);
             putList("f:" + f.folder, l);
             reload();
-        });
+        }));
+        if (rows.isEmpty()) rows.add(new TvMenu.Row(R.drawable.ic_info, "空文件夹", null));
+        TvMenu.list(this, f.label, null, rows, false).show();
     }
 
+    /** 应用菜单（设计稿 05）：头部图标 64 + 名称；常用 / 移动 / 移入文件夹 / 更换海报 / 隐藏 / 卸载。 */
     private void menu(final Entry e) {
         if ("#hidden".equals(e.key)) { showHidden(); return; }
         final List<String> dock = list("dock");
         final boolean inDock = dock.contains(e.key);
-        final List<String> items = new ArrayList<>();
-        items.add(inDock ? "移出常用" : "加入常用");
-        items.add("向前移动");
-        items.add("向后移动");
-        if (e.folder != null) {
-            items.add("解散文件夹");
-        } else {
-            items.add("移入文件夹…");
-            items.add("更换海报…");
-            items.add("从桌面隐藏");
-            items.add("卸载");
-            items.add("应用信息");
-        }
-        items.add("桌面设置");
-        dialog(e.label, items, which -> {
-            String it = items.get(which);
+        List<TvMenu.Row> rows = new ArrayList<>();
+        rows.add(new TvMenu.Row(R.drawable.ic_star, inDock ? "取消常用" : "加入常用", () -> {
             List<String> order = list("order");
-            switch (it) {
-                case "移出常用": dock.remove(e.key); putList("dock", dock); order.add(0, e.key); putList("order", order); break;
-                case "加入常用": dock.add(e.key); putList("dock", dock); break;
-                case "向前移动": case "向后移动": {
-                    List<String> l = inDock ? dock : order;
-                    int i = l.indexOf(e.key), j = it.equals("向前移动") ? i - 1 : i + 1;
-                    if (i >= 0 && j >= 0 && j < l.size()) { Collections.swap(l, i, j); putList(inDock ? "dock" : "order", l); }
-                    break;
-                }
-                case "解散文件夹": {
-                    List<String> fs = list("folders");
-                    fs.remove(e.folder);
-                    putList("folders", fs);
-                    prefs.edit().remove("f:" + e.folder).apply();
-                    dock.remove(e.key); putList("dock", dock);
-                    break;
-                }
-                case "移入文件夹…": chooseFolder(e); return;
-                case "更换海报…": choosePoster(e); return;
-                case "从桌面隐藏": {
-                    Set<String> h = hidden(); h.add(e.key);
-                    dock.remove(e.key); putList("dock", dock);
-                    prefs.edit().putStringSet("hidden", h).apply();
-                    break;
-                }
-                case "卸载": startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + e.pkg))); return;
-                case "应用信息": startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + e.pkg))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return;
-                case "桌面设置": settings(); return;
-            }
+            if (inDock) { dock.remove(e.key); order.add(0, e.key); putList("order", order); } else dock.add(e.key);
+            putList("dock", dock);
             reload();
-        });
+        }));
+        rows.add(new TvMenu.Row(R.drawable.ic_arrow_back, "向前移动", () -> move(e, -1)));
+        rows.add(new TvMenu.Row(R.drawable.ic_arrow_forward, "向后移动", () -> move(e, 1)));
+        if (e.folder != null) {
+            rows.add(new TvMenu.Row(R.drawable.ic_folder_open, "解散文件夹", () -> {
+                List<String> fs = list("folders");
+                fs.remove(e.folder);
+                putList("folders", fs);
+                prefs.edit().remove("f:" + e.folder).apply();
+                dock.remove(e.key);
+                putList("dock", dock);
+                reload();
+            }));
+        } else {
+            rows.add(new TvMenu.Row(R.drawable.ic_drive_file_move, "移入文件夹", () -> chooseFolder(e)).chevron());
+            rows.add(new TvMenu.Row(R.drawable.ic_image, "更换海报", () -> choosePoster(e)).chevron());
+            rows.add(new TvMenu.Row(R.drawable.ic_visibility_off, "隐藏", () -> {
+                Set<String> h = hidden();
+                h.add(e.key);
+                dock.remove(e.key);
+                putList("dock", dock);
+                prefs.edit().putStringSet("hidden", h).apply();
+                reload();
+            }));
+            rows.add(new TvMenu.Row(R.drawable.ic_info, "应用信息", () -> startActivity(
+                    new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + e.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))));
+            rows.add(new TvMenu.Row(R.drawable.ic_delete, "卸载", () ->
+                    startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + e.pkg)))).danger());
+        }
+        Drawable head = e.icon;
+        TvMenu.list(this, e.label, head, rows, false).show();
+    }
+
+    private void move(Entry e, int dir) {
+        List<String> dock = list("dock");
+        boolean inDock = dock.contains(e.key);
+        List<String> l = inDock ? dock : list("order");
+        int i = l.indexOf(e.key), j = i + dir;
+        if (i >= 0 && j >= 0 && j < l.size()) { Collections.swap(l, i, j); putList(inDock ? "dock" : "order", l); }
+        reload();
     }
 
     private void chooseFolder(final Entry e) {
         final List<String> fs = list("folders");
         final List<String> names = new ArrayList<>(fs);
         for (String p : FOLDER_PRESETS) if (!names.contains(p)) names.add(p);
-        List<String> labels = new ArrayList<>();
-        for (String n : names) labels.add(fs.contains(n) ? n : "新建「" + n + "」");
-        dialog("移入文件夹", labels, which -> {
-            String n = names.get(which);
-            if (!fs.contains(n)) { fs.add(n); putList("folders", fs); }
-            List<String> m = list("f:" + n);
-            if (!m.contains(e.key)) m.add(e.key);
-            putList("f:" + n, m);
-            List<String> dock = list("dock");
-            dock.remove(e.key);
-            putList("dock", dock);
-            List<String> order = list("order");
-            if (!order.contains("folder:" + n)) { order.add("folder:" + n); putList("order", order); }
-            reload();
-        });
+        List<TvMenu.Row> rows = new ArrayList<>();
+        for (final String n : names) {
+            rows.add(new TvMenu.Row(R.drawable.ic_folder, fs.contains(n) ? n : "新建「" + n + "」", () -> {
+                if (!fs.contains(n)) { fs.add(n); putList("folders", fs); }
+                List<String> m = list("f:" + n);
+                if (!m.contains(e.key)) m.add(e.key);
+                putList("f:" + n, m);
+                List<String> dock = list("dock");
+                dock.remove(e.key);
+                putList("dock", dock);
+                List<String> order = list("order");
+                if (!order.contains("folder:" + n)) { order.add("folder:" + n); putList("order", order); }
+                reload();
+            }));
+        }
+        TvMenu.list(this, "移入文件夹", e.icon, rows, false).show();
     }
 
-    /** 海报选择：缩略图网格，可直接预览；第一格为「恢复默认」。 */
+    /** 更换海报：缩略图网格，当前使用的一张带天依蓝描边与角标。 */
     private void choosePoster(final Entry e) {
         final List<File> files = Wallpapers.list();
-        final android.widget.GridView grid = new android.widget.GridView(this);
-        grid.setNumColumns(4);
-        grid.setHorizontalSpacing(px(20));
-        grid.setVerticalSpacing(px(20));
-        grid.setPadding(px(30), px(20), px(30), px(30));
-        grid.setClipToPadding(false);
-        grid.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        grid.setDrawSelectorOnTop(true);
-        final Map<String, Bitmap> thumbs = new HashMap<>();
+        String cur = prefs.getString("poster:" + e.key, null);
+        int curIdx = -1;
+        for (int i = 0; i < files.size(); i++) if (files.get(i).getPath().equals(cur)) curIdx = i;
         final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
-        final int tw = px(320), th = px(180);
-        grid.setAdapter(new android.widget.BaseAdapter() {
-            @Override public int getCount() { return files.size() + 1; }
-            @Override public Object getItem(int i) { return i; }
-            @Override public long getItemId(int i) { return i; }
-            @Override public View getView(int i, View cv, ViewGroup parent) {
-                FrameLayout f = (FrameLayout) cv;
-                ImageView iv;
-                TextView tv;
-                if (f == null) {
-                    f = new FrameLayout(MainActivity.this);
-                    f.setLayoutParams(new android.widget.AbsListView.LayoutParams(tw, th));
-                    f.setClipToOutline(true);
-                    f.setOutlineProvider(new ViewOutlineProvider() {
-                        @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 14 * u); }
-                    });
-                    GradientDrawable bg = new GradientDrawable();
-                    bg.setColor(0xFF2A2A33);
-                    f.setBackground(bg);
-                    iv = new ImageView(MainActivity.this);
-                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    f.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-                    tv = text(24, Color.WHITE, true);
-                    tv.setGravity(Gravity.CENTER);
-                    f.addView(tv, new FrameLayout.LayoutParams(-1, -1));
-                } else {
-                    iv = (ImageView) f.getChildAt(0);
-                    tv = (TextView) f.getChildAt(1);
-                }
-                if (i == 0) { iv.setImageDrawable(null); tv.setText("恢复默认"); return f; }
-                tv.setText("");
-                final String path = files.get(i - 1).getPath();
-                iv.setTag(path);
-                Bitmap b = thumbs.get(path);
-                iv.setImageBitmap(b);
-                if (b == null) {
-                    final ImageView target = iv;
-                    pool.execute(() -> {
-                        Bitmap bm = Wallpapers.decode(path, tw, th);
-                        ui.post(() -> {
-                            if (bm != null) thumbs.put(path, bm);
-                            if (path.equals(target.getTag())) target.setImageBitmap(bm);
-                        });
-                    });
-                }
-                return f;
-            }
-        });
-        final GradientDrawable ring = new GradientDrawable();
-        ring.setCornerRadius(14 * u);
-        ring.setStroke(px(5), Color.WHITE);
-        grid.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            View last;
-            @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int i, long id) {
-                if (last != null) { ((FrameLayout) last).setForeground(null); last.animate().scaleX(1f).scaleY(1f).setDuration(120).start(); }
-                ((FrameLayout) v).setForeground(ring);
-                v.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120).start();
-                last = v;
-            }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
-        });
-        final AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("为「" + e.label + "」选择海报").setView(grid).create();
-        grid.setOnItemClickListener((p, v, i, id) -> {
-            if (i == 0) prefs.edit().remove("poster:" + e.key).apply();
-            else prefs.edit().putString("poster:" + e.key, files.get(i - 1).getPath()).apply();
-            d.dismiss();
+        final int tw = px(256), th = px(144);
+        TvMenu.grid(this, "更换海报", e.label, files.size(), curIdx, (idx, into) -> {
+            final String path = files.get(idx).getPath();
+            into.setTag(path);
+            pool.execute(() -> {
+                Bitmap bm = Wallpapers.decode(path, tw, th);
+                ui.post(() -> { if (path.equals(into.getTag())) into.setImageBitmap(bm); });
+            });
+        }, idx -> {
+            pool.shutdownNow();
+            if (idx < 0) prefs.edit().remove("poster:" + e.key).apply();
+            else prefs.edit().putString("poster:" + e.key, files.get(idx).getPath()).apply();
+            posterCache.clear();
             reload();
-        });
-        d.setOnDismissListener(x -> pool.shutdownNow());
-        d.show();
-        if (d.getWindow() != null) d.getWindow().setLayout(px(1520), px(900));
+        }).show();
     }
 
     private void showHidden() {
-        final List<String> keys = new ArrayList<>();
-        final List<String> labels = new ArrayList<>();
-        for (String k : hidden()) {
-            Entry e = entries.get(k);
-            if (e != null) { keys.add(k); labels.add("打开：" + e.label); }
+        List<TvMenu.Row> rows = new ArrayList<>();
+        for (final String k : hidden()) {
+            final Entry e = entries.get(k);
+            if (e == null) continue;
+            rows.add(new TvMenu.Row(0, e.label, () -> open(e)).iconDrawable(e.icon));
         }
-        for (String k : new ArrayList<>(keys)) labels.add("取消隐藏：" + entries.get(k).label);
-        dialog("已隐藏的应用", labels, which -> {
-            if (which < keys.size()) { open(entries.get(keys.get(which))); return; }
-            Set<String> h = hidden();
-            h.remove(keys.get(which - keys.size()));
-            prefs.edit().putStringSet("hidden", h).apply();
-            reload();
-        });
+        for (final String k : hidden()) {
+            final Entry e = entries.get(k);
+            if (e == null) continue;
+            rows.add(new TvMenu.Row(R.drawable.ic_visibility, "取消隐藏：" + e.label, () -> {
+                Set<String> h = hidden();
+                h.remove(k);
+                prefs.edit().putStringSet("hidden", h).apply();
+                reload();
+            }));
+        }
+        TvMenu.list(this, "已隐藏的应用", null, rows, true).show();
     }
+
+    // ---------------------------------------------------------------- 桌面设置（快捷面板也调用）
 
     static final int[] SAVER_STEPS = {0, 2, 5, 10, 15, 30};
 
-    /** 供快捷面板调用：下一张 / 不再显示这张。 */
     static void wallNext(boolean exclude) {
         MainActivity a = current == null ? null : current.get();
         if (a == null) return;
         if (exclude) a.wall.excludeCurrent(); else a.wall.advance();
     }
 
-    /** 壁纸设置。 */
-    static void wallSettings(final Activity a) {
-        final WallEngine e = new WallEngine(a);
-        final int n = e.pool().size();
-        List<String> items = Arrays.asList(
-                "切换间隔：" + fmtMin(e.intervalMin()),
-                (e.onHome() ? "✓ " : "　 ") + "每次回到桌面换一张",
-                (e.kenBurns() ? "✓ " : "　 ") + "缓慢推拉动效",
-                "壁纸库：" + n + " 张（/sdcard/Pictures/Wallpapers）",
-                "恢复已隐藏的壁纸（" + e.excludedCount() + "）");
-        dialog(a, "壁纸", items, w -> {
-            switch (w) {
-                case 0: {
-                    int i = 0;
-                    for (int k = 0; k < WallEngine.INTERVALS.length; k++) if (WallEngine.INTERVALS[k] == e.intervalMin()) i = k;
-                    e.setInterval(WallEngine.INTERVALS[(i + 1) % WallEngine.INTERVALS.length]);
-                    break;
-                }
-                case 1: e.setOnHome(!e.onHome()); break;
-                case 2: e.setKenBurns(!e.kenBurns()); break;
-                case 4: e.clearExcluded(); break;
-                default: return;
-            }
-            wallSettings(a);
-        });
-    }
-
     static String fmtMin(int m) { return m < 60 ? m + " 分钟" : (m / 60) + " 小时"; }
 
-    void settings() { settings(this, () -> Weather.show(this, weather, px(26))); }
+    static int nextStep(int[] steps, int cur) {
+        int i = 0;
+        for (int k = 0; k < steps.length; k++) if (steps[k] == cur) i = k;
+        return steps[(i + 1) % steps.length];
+    }
 
-    /** 桌面设置（桌面与快捷面板共用）。 */
-    static void settings(final Activity a, final Runnable weatherChanged) {
+    /** 桌面设置（设计稿 05）：宽 760 · 行高 76 · 开关与取值。 */
+    static void settings(final Activity a, final Runnable changed) {
         final SharedPreferences p = a.getSharedPreferences("home", MODE_PRIVATE);
-        final boolean auto = p.getBoolean("auto_hdmi", true), boot = p.getBoolean("boot_hdmi", false),
-                air = p.getBoolean("airplay_auto", true);
+        final WallEngine w = new WallEngine(a);
+        List<TvMenu.Row> rows = new ArrayList<>();
+        rows.add(new TvMenu.Row(R.drawable.ic_wallpaper, "壁纸轮换", () -> {
+            w.setInterval(nextStep(WallEngine.INTERVALS, w.intervalMin()));
+            settings(a, changed);
+        }).value(fmtMin(w.intervalMin())).chevron());
+        rows.add(new TvMenu.Row(R.drawable.ic_zoom_out_map, "壁纸推拉效果", () -> w.setKenBurns(!w.kenBurns())).toggle(w.kenBurns()));
+        rows.add(new TvMenu.Row(R.drawable.ic_home, "每次回到桌面换壁纸", () -> w.setOnHome(!w.onHome())).toggle(w.onHome()));
+        rows.add(new TvMenu.Row(R.drawable.ic_translate, "歌词翻译", () ->
+                p.edit().putBoolean("lyric_trans", !p.getBoolean("lyric_trans", true)).apply()).toggle(p.getBoolean("lyric_trans", true)));
         final int saver = p.getInt("saver_min", 5);
-        List<String> items = Arrays.asList(
-                (auto ? "✓ " : "　 ") + "HDMI 有信号时自动切换",
-                (boot ? "✓ " : "　 ") + "开机时切到已连接的 HDMI",
-                (air ? "✓ " : "　 ") + "AirPlay 接收端保持开启",
-                "屏保：" + (saver == 0 ? "关闭" : "闲置 " + saver + " 分钟后"),
-                "天气城市：" + Weather.city(a),
-                "壁纸…",
-                "立即启动屏保",
-                "ADB 状态：" + Adb.get(a).status);
-        dialog(a, "桌面设置", items, which -> {
-            switch (which) {
-                case 0: p.edit().putBoolean("auto_hdmi", !auto).apply(); break;
-                case 1: p.edit().putBoolean("boot_hdmi", !boot).apply(); break;
-                case 2: p.edit().putBoolean("airplay_auto", !air).apply(); break;
-                case 3: {
-                    int i = 0;
-                    for (int k = 0; k < SAVER_STEPS.length; k++) if (SAVER_STEPS[k] == saver) i = k;
-                    p.edit().putInt("saver_min", SAVER_STEPS[(i + 1) % SAVER_STEPS.length]).apply();
-                    break;
-                }
-                case 4: {
-                    final List<String> cs = new ArrayList<>();
-                    cs.add("自动");
-                    for (String[] c : Weather.CITIES) cs.add(c[0]);
-                    dialog(a, "天气城市", cs, w -> {
-                        p.edit().putString("city", cs.get(w)).apply();
-                        Weather.refresh(a, true, weatherChanged);
-                        settings(a, weatherChanged);
-                    });
-                    return;
-                }
-                case 5: wallSettings(a); return;
-                case 6: a.startActivity(new Intent(a, SaverActivity.class)); return;
-                default: return;
-            }
-            settings(a, weatherChanged);
-        });
+        rows.add(new TvMenu.Row(R.drawable.ic_bedtime, "屏保", () -> {
+            p.edit().putInt("saver_min", nextStep(SAVER_STEPS, saver)).apply();
+            settings(a, changed);
+        }).value(saver == 0 ? "关闭" : saver + " 分钟后").chevron());
+        rows.add(new TvMenu.Row(R.drawable.ic_settings_input_hdmi, "HDMI 自动切换", () ->
+                p.edit().putBoolean("auto_hdmi", !p.getBoolean("auto_hdmi", true)).apply()).toggle(p.getBoolean("auto_hdmi", true)));
+        rows.add(new TvMenu.Row(R.drawable.ic_settings_input_hdmi, "开机切到已连接的 HDMI", () ->
+                p.edit().putBoolean("boot_hdmi", !p.getBoolean("boot_hdmi", false)).apply()).toggle(p.getBoolean("boot_hdmi", false)));
+        rows.add(new TvMenu.Row(R.drawable.ic_lyrics, "AirPlay 保持开启", () ->
+                p.edit().putBoolean("airplay_auto", !p.getBoolean("airplay_auto", true)).apply()).toggle(p.getBoolean("airplay_auto", true)));
+        rows.add(new TvMenu.Row(R.drawable.ic_partly_cloudy_day, "天气城市", () -> cities(a, changed)).value(Weather.city(a)).chevron());
+        rows.add(new TvMenu.Row(R.drawable.ic_hide_image, "恢复已隐藏的壁纸", () -> { w.clearExcluded(); settings(a, changed); })
+                .value(String.valueOf(w.excludedCount())));
+        TvMenu.list(a, "桌面设置", null, rows, true).show();
     }
 
-    interface Pick { void on(int which); }
-
-    private void dialog(String title, List<String> items, Pick pick) { dialog(this, title, items, pick); }
-
-    static void dialog(Activity a, String title, List<String> items, final Pick pick) {
-        new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(title)
-                .setItems(items.toArray(new String[0]), (d, w) -> pick.on(w))
-                .show();
+    private static void cities(final Activity a, final Runnable changed) {
+        final SharedPreferences p = a.getSharedPreferences("home", MODE_PRIVATE);
+        String cur = Weather.city(a);
+        List<TvMenu.Row> rows = new ArrayList<>();
+        List<String> cs = new ArrayList<>();
+        cs.add("自动");
+        for (String[] c : Weather.CITIES) cs.add(c[0]);
+        for (final String c : cs) rows.add(new TvMenu.Row(c.equals("自动") ? R.drawable.ic_home : 0, c, () -> {
+            p.edit().putString("city", c).apply();
+            Weather.refresh(a, true, changed);
+            settings(a, changed);
+        }).current(c.equals(cur)));
+        TvMenu.list(a, "天气城市", null, rows, true).show();
     }
+
+    void settings() { settings(this, () -> Weather.show(this, weather, px(32))); }
 
     // ---------------------------------------------------------------- 焦点与滚动
 
@@ -965,22 +835,27 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         dockTiles.get(Math.min(i, dockTiles.size() - 1)).requestFocus();
     }
 
+    private boolean inGridNow;
+
+    /** 进入全部应用：常用排与音乐卡片 180ms 淡出，网格 250ms 上移；整屏压暗 24%。 */
     private void onFocusMoved(View v) {
-        if (v == null) return;
+        if (v == null || TvMenu.anyOpen()) return;
         boolean inGrid = false;
         float ty = 0;
         if (v.getParent() instanceof LinearLayout && v.getParent() != dockRow && ((View) v.getParent()).getParent() == content) {
             View rowV = (View) v.getParent();
             inGrid = true;
-            ty = 330 * u - (content.getTop() + rowV.getTop());
+            ty = 262 * u - (content.getTop() + rowV.getTop());
         }
-        content.animate().translationY(ty).setDuration(320).start();
+        content.animate().translationY(ty).setDuration(250).setInterpolator(Ui.EASE).start();
+        if (inGrid == inGridNow) return;
+        inGridNow = inGrid;
         float a = inGrid ? 0f : 1f;
-        if (dockRow != null) dockRow.animate().alpha(a).setDuration(250).start();
-        card.animate().alpha(a).setDuration(250).start();
+        if (dockRow != null) dockRow.animate().alpha(a).setDuration(180).start();
+        card.animate().alpha(a).setDuration(180).start();
         card.setFocusable(!inGrid && card.getVisibility() == View.VISIBLE);
-        fname.animate().alpha(a).setDuration(200).start();
-        hint.animate().alpha(a).setDuration(200).start();
+        fname.animate().alpha(a).setDuration(180).start();
+        gridDim.animate().alpha(inGrid ? 1f : 0f).setDuration(250).start();
     }
 
     // ---------------------------------------------------------------- 正在播放
@@ -995,14 +870,14 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
                 mSrc.setText("首次使用");
                 mTitle.setText("需要授权一次");
                 mArtist.setText(status);
-                lyrics.setData(null, "授权后这里会显示正在播放的歌曲和实时歌词");
+                lyrics.setData(null, "");
             } else {
                 card.setVisibility(View.GONE);
             }
             return;
         }
-        if (card.getVisibility() != View.VISIBLE) { card.setVisibility(View.VISIBLE); card.setFocusable(true); }
-        mSrc.setText(appLabel(n.pkg) + " · " + (n.state == 2 ? "已暂停" : n.state == 3 ? "正在播放" : "正在缓冲…"));
+        if (card.getVisibility() != View.VISIBLE) { card.setVisibility(View.VISIBLE); card.setFocusable(!inGridNow); }
+        mSrc.setText(appLabel(n.pkg) + " · " + (n.state == 2 ? "已暂停" : n.state == 3 ? "正在播放" : "正在缓冲"));
         mTitle.setText(n.title);
         mArtist.setText(n.artist);
     }
@@ -1010,9 +885,9 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
     @Override
     public void onSong(Music.Song s) {
         song = s;
-        if (s == null) { lyrics.setData(null, "正在获取歌词…"); mCover.setImageDrawable(null); return; }
+        if (s == null) { lyrics.setData(null, ""); mCover.setImageDrawable(null); return; }
         mCover.setImageBitmap(s.cover);
-        lyrics.setData(s.lines, s.failed ? "正在获取歌词…" : s.lines.isEmpty() ? "纯音乐，请欣赏" : "");
+        lyrics.setData(s.lines, s.failed ? "" : s.lines.isEmpty() ? "纯音乐，请欣赏" : "");
     }
 
     private String appLabel(String pkg) {
@@ -1030,7 +905,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
                 mBar.frac = dur > 0 ? pos / (float) dur : 0;
                 mBar.invalidate();
             }
-            Weather.refresh(MainActivity.this, false, () -> Weather.show(MainActivity.this, weather, px(26)));
+            Weather.refresh(MainActivity.this, false, () -> Weather.show(MainActivity.this, weather, px(32)));
             ui.postDelayed(this, 500);
         }
     };
@@ -1038,5 +913,24 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
     static String fmt(long ms) {
         long s = Math.max(0, ms / 1000);
         return (s / 60) + ":" + String.format("%02d", s % 60);
+    }
+
+    // 兼容旧调用
+    static void dialog(Activity a, String title, List<String> items, final Pick pick) {
+        List<TvMenu.Row> rows = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) { final int w = i; rows.add(new TvMenu.Row(0, items.get(i), () -> pick.on(w))); }
+        TvMenu.list(a, title, null, rows, true).show();
+    }
+
+    interface Pick { void on(int which); }
+
+    static void round(View v, float ratio) {
+        final float r = ratio;
+        v.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View x, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, x.getWidth(), x.getHeight(), Math.min(x.getWidth(), x.getHeight()) * r);
+            }
+        });
+        v.setClipToOutline(true);
     }
 }

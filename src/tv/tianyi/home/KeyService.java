@@ -43,6 +43,7 @@ public class KeyService extends AccessibilityService {
     @Override
     protected boolean onKeyEvent(KeyEvent ev) {
         if (ev.getKeyCode() != KeyEvent.KEYCODE_MENU) return false;
+        if ("tv.tianyi.home".equals(fg)) return false;           // 桌面里交给桌面自己处理（选中应用时弹应用菜单）
         if (passFlag) {                                          // 我们补发的菜单键，放行
             if (ev.getAction() == KeyEvent.ACTION_UP) passFlag = false;
             return false;

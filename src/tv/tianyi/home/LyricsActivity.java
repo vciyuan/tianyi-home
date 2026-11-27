@@ -3,30 +3,27 @@ package tv.tianyi.home;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Color;
-import android.graphics.Outline;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.TextUtils;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** 全屏歌词：左侧大封面与歌曲信息，右侧逐句滚动的大字歌词，背景为封面模糊。 */
+/**
+ * 全屏歌词（设计稿 03）：背景为封面放大模糊 + 黑 50%；封面 500 r32 · 左 144 上 171；
+ * 歌名 48/700、歌手 30（72%）；进度条宽 500 高 8；歌词栏左 784 右 96，当前句 68/700，其余 44/500 按 55/32/18% 渐隐。
+ */
 public class LyricsActivity extends Activity implements MusicMonitor.Listener {
     private float u;
     private ImageView bg, cover;
-    private TextView title, artist, state, cur, dur;
+    private TextView title, artist, cur, dur;
     private MainActivity.Bar bar;
     private LyricsView lyrics;
     private Music.Now now;
@@ -38,7 +35,7 @@ public class LyricsActivity extends Activity implements MusicMonitor.Listener {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
-        u = getResources().getDisplayMetrics().widthPixels / 1920f;
+        u = Ui.u(this);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
@@ -47,46 +44,41 @@ public class LyricsActivity extends Activity implements MusicMonitor.Listener {
         bg.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
         View dim = new View(this);
-        dim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xB3000000, 0x8C000000}));
+        dim.setBackgroundColor(0x80000000);
         root.addView(dim, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
         cover = new ImageView(this);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cover.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF66CCFF, 0xFFFFD36E}));
-        cover.setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 24 * u); }
-        });
-        cover.setClipToOutline(true);
-        cover.setElevation(30 * u);
-        left.addView(cover, new LinearLayout.LayoutParams(px(500), px(500)));
-        title = text(46, Color.WHITE, true);
-        artist = text(28, 0xCCFFFFFF, false);
-        state = text(20, 0x99FFFFFF, false);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(px(500), -2);
-        tp.topMargin = px(36);
-        left.addView(title, tp);
-        left.addView(artist, new LinearLayout.LayoutParams(px(500), -2));
+        cover.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF9BE8DC, Ui.BLUE, 0xFFF7BFDC}));
+        Ui.round(cover, 32);
+        cover.setElevation(px(40));
+        root.addView(cover, at(144, 171, 500, 500));
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        title = Ui.text(this, 48, 700, Color.WHITE);
+        artist = Ui.text(this, 30, 500, Ui.white(72));
+        info.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, -2);
+        al.topMargin = px(6);
+        info.addView(artist, al);
         bar = new MainActivity.Bar(this);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(px(500), px(6));
-        bp.topMargin = px(26);
-        left.addView(bar, bp);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(8));
+        bp.topMargin = px(32);
+        info.addView(bar, bp);
         LinearLayout times = new LinearLayout(this);
-        cur = text(18, 0x99FFFFFF, false);
-        dur = text(18, 0x99FFFFFF, false);
+        cur = Ui.text(this, 24, 400, Ui.white(72));
+        dur = Ui.text(this, 24, 400, Ui.white(72));
         dur.setGravity(Gravity.END);
         times.addView(cur, new LinearLayout.LayoutParams(0, -2, 1));
         times.addView(dur, new LinearLayout.LayoutParams(0, -2, 1));
-        left.addView(times, new LinearLayout.LayoutParams(px(500), -2));
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(px(500), -2);
-        sp.topMargin = px(26);
-        left.addView(state, sp);
-        root.addView(left, at(150, 190, 500, -2));
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
+        tl.topMargin = px(12);
+        info.addView(times, tl);
+        root.addView(info, at(144, 171 + 500 + 44, 500, -2));
 
-        lyrics = new LyricsView(this, u, 1.55f, false);
-        root.addView(lyrics, at(800, 70, 1000, 940));
-
+        lyrics = new LyricsView(this, new LyricsView.Style().sizes(68, 44, 32).gap(30).fade(55, 32, 18).maxLines(3).edge(0.22f));
+        root.addView(lyrics, at(784, 40, 1920 - 784 - 96, 1000));
         ui.post(tick);
     }
 
@@ -99,16 +91,6 @@ public class LyricsActivity extends Activity implements MusicMonitor.Listener {
         return lp;
     }
 
-    private TextView text(float size, int color, boolean bold) {
-        TextView t = new TextView(this);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * u);
-        t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setSingleLine(true);
-        t.setEllipsize(TextUtils.TruncateAt.END);
-        return t;
-    }
-
     @Override protected void onResume() { super.onResume(); MusicMonitor.get(this).add(this); }
 
     @Override protected void onPause() { super.onPause(); MusicMonitor.get(this).remove(this); }
@@ -117,27 +99,28 @@ public class LyricsActivity extends Activity implements MusicMonitor.Listener {
 
     @Override
     public void onNow(Music.Now n, String status) {
-        if (n == null) { title.setText("没有正在播放的音乐"); artist.setText(""); state.setText(""); return; }
+        if (n == null) { title.setText(""); artist.setText(""); return; }
         now = n;
         lyrics.setNow(n);
         title.setText(n.title);
         artist.setText(n.artist);
-        state.setText(n.state == 2 ? "已暂停" : n.state == 3 ? "正在播放" : "正在缓冲…");
     }
 
     @Override
     public void onSong(Music.Song s) {
         song = s;
-        if (s == null) { lyrics.setData(null, "正在获取歌词…"); return; }
+        if (s == null) { lyrics.setData(null, ""); return; }
         cover.setImageBitmap(s.cover);
         if (s.cover != null) bg.setImageBitmap(blur(s.cover));
-        lyrics.setData(s.lines, s.failed ? "正在获取歌词…" : s.lines.isEmpty() ? "纯音乐，请欣赏" : "");
+        lyrics.setData(s.lines, s.failed ? "" : s.lines.isEmpty() ? "纯音乐，请欣赏" : "");
     }
 
-    /** 简易模糊：缩到很小再放大，配合暗色遮罩足够柔和。 */
+    /** 模糊：多级缩小再放大，近似大半径高斯模糊。 */
     static Bitmap blur(Bitmap b) {
-        Bitmap small = Bitmap.createScaledBitmap(b, 12, 12, true);
-        return Bitmap.createScaledBitmap(small, 192, 108, true);
+        Bitmap s1 = Bitmap.createScaledBitmap(b, 24, 24, true);
+        Bitmap s2 = Bitmap.createScaledBitmap(s1, 8, 8, true);
+        Bitmap s3 = Bitmap.createScaledBitmap(s2, 24, 24, true);
+        return Bitmap.createScaledBitmap(s3, 192, 108, true);
     }
 
     private final Runnable tick = new Runnable() {

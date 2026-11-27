@@ -30,6 +30,8 @@ Get `tianyi-home-*.apk` from [Releases](../../releases), then install it and set
 - **App management**: favourites row, folders, hidden apps, custom posters (with thumbnail preview), and uninstall.
 - **Weather**: from Open-Meteo (free, no API key). The location comes from your IP address, or you can pick a city.
 - All icons are from [Material Symbols](https://fonts.google.com/icons) (Apache License 2.0).
+- Font: bundled Noto Sans SC variable font (SIL OFL 1.1), using weights 200–700 as in the design spec.
+- All menus, dialogs and toasts are custom frosted-glass views; no stock Android dialogs.
 
 ## How it works
 
