@@ -93,6 +93,8 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         prefs = getSharedPreferences("home", MODE_PRIVATE);
         migrate();
         buildUi();
+        if (prefs.getBoolean("demo", false)) root.setBackground(demoBg());
+        applyDemo(getIntent());
         reload();
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -169,7 +171,20 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        applyDemo(i);
         focusDock(0);
+    }
+
+    /** 演示背景（截图用）：用天依蓝渐变代替系统壁纸。am start ... --ez demo true/false */
+    static GradientDrawable demoBg() {
+        return new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF1B2A6B, 0xFF3A7BD5, 0xFF66CCFF});
+    }
+
+    private void applyDemo(Intent i) {
+        if (i == null || !i.hasExtra("demo")) return;
+        boolean on = i.getBooleanExtra("demo", false);
+        prefs.edit().putBoolean("demo", on).apply();
+        root.setBackground(on ? demoBg() : null);
     }
 
     @Override

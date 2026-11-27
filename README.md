@@ -3,6 +3,20 @@
 一个为安卓电视写的轻量桌面（Launcher），不依赖 Gradle，安装包不到 100KB。
 在夏普 4T-Z70B6FA（安卓 9，32 位，CVTE T972 主板，无谷歌服务）上开发和实测。
 
+![首页](docs/home.jpg)
+
+| 快捷面板（菜单键） | 全屏歌词 |
+|---|---|
+| ![快捷面板](docs/panel.jpg) | ![全屏歌词](docs/lyrics.jpg) |
+| **全部应用** | **屏保** |
+| ![全部应用](docs/apps.jpg) | ![屏保](docs/saver.jpg) |
+
+> 截图使用的是演示用的天依蓝渐变背景；实际使用时显示你自己的系统壁纸。
+
+## 下载
+
+在 [Releases](../../releases) 下载 `tianyi-home-*.apk`，按下方「构建与安装」里的 adb 命令安装并设为默认桌面。
+
 ## 功能
 
 - **透明桌面**：直接显示系统壁纸，可配合任意「定时换壁纸」应用轮播
@@ -33,6 +47,8 @@ adb shell cmd package set-home-activity tv.tianyi.home/.MainActivity
 adb shell settings put secure enabled_accessibility_services tv.tianyi.home/tv.tianyi.home.KeyService
 adb shell settings put secure accessibility_enabled 1
 ```
+
+截图用的演示背景：`adb shell am start -n tv.tianyi.home/.MainActivity --ez demo true`（`false` 关闭）。
 
 `private/res/` 下的资源（如个人图标）会在构建时覆盖公开资源，该目录不进仓库。
 

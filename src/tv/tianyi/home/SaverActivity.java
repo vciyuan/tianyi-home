@@ -111,7 +111,8 @@ public class SaverActivity extends Activity implements MusicMonitor.Listener {
         ll.bottomMargin = px(80);
         root.addView(lyricBox, ll);
 
-        files = Wallpapers.list();
+        if (getSharedPreferences("home", MODE_PRIVATE).getBoolean("demo", false)) root.setBackground(MainActivity.demoBg());
+        files = getSharedPreferences("home", MODE_PRIVATE).getBoolean("demo", false) ? new java.util.ArrayList<>() : Wallpapers.list();
         Collections.shuffle(files);
         ui.post(next);
         weather.setCompoundDrawablePadding(px(10));
