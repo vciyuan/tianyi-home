@@ -165,7 +165,7 @@ public final class TvMenu {
                 GradientDrawable d = (GradientDrawable) ring.getBackground();
                 d.setStroke(m.px(has ? 6 : 3), has ? Color.WHITE : Ui.BLUE);
                 ring.setVisibility(has || isCur ? View.VISIBLE : View.INVISIBLE);
-                Ui.scale(v, has ? 1.1f : 1f, has ? 24 * Ui.u(a) : 0);
+                Ui.scale(v, has ? 1.05f : 1f, has ? 8 * Ui.u(a) : 0);
             });
             cell.setOnClickListener(v -> { m.dismiss(); pick.on(idx); });
             GridLayout.LayoutParams gp = new GridLayout.LayoutParams();
@@ -263,7 +263,7 @@ public final class TvMenu {
             if (value != null) value.setTextColor(has ? 0x99121212 : r.current ? Ui.ON_BLUE : Ui.white(60));
             if (chev != null) chev.setImageTintList(ColorStateList.valueOf(has ? 0x99121212 : Ui.white(60)));
             if (sw != null) sw.focus(has);
-            Ui.scale(v, has ? 1.04f : 1f, has ? 16 * Ui.u(a) : 0);
+            Ui.scale(v, has ? 1.02f : 1f, 0);
         });
         row.setOnClickListener(v -> {
             if (sw != null) { sw.set(!sw.on); if (r.action != null) r.action.run(); return; }
@@ -308,10 +308,12 @@ public final class TvMenu {
     public TvMenu show() {
         ViewGroup root = (ViewGroup) a.getWindow().getDecorView();
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        // 打开：仅淡入 + 轻微放大（0.98 → 1），150ms
         overlay.setAlpha(0f);
-        box.setTranslationY(px(24));
-        overlay.animate().alpha(1f).setDuration(250).setInterpolator(Ui.EASE).start();
-        box.animate().translationY(0).setDuration(250).setInterpolator(Ui.EASE).start();
+        box.setScaleX(0.98f);
+        box.setScaleY(0.98f);
+        overlay.animate().alpha(1f).setDuration(150).setInterpolator(Ui.EASE).start();
+        box.animate().scaleX(1f).scaleY(1f).setDuration(150).setInterpolator(Ui.EASE).start();
         overlay.setFocusable(true);
         overlay.setOnKeyListener((v, code, ev) -> {
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_MENU) {
@@ -354,7 +356,7 @@ public final class TvMenu {
         open.remove(this);
         final ViewGroup root = (ViewGroup) overlay.getParent();
         if (root == null) return;
-        overlay.animate().alpha(0f).setDuration(180).withEndAction(() -> root.removeView(overlay)).start();
+        overlay.animate().alpha(0f).setDuration(120).withEndAction(() -> root.removeView(overlay)).start();
     }
 
     /** 列表行用的应用图标缩略图（缩放到合适尺寸）。 */

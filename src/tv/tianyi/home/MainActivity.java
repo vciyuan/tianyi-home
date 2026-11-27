@@ -151,8 +151,8 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         current = new java.lang.ref.WeakReference<>(this);
         wall.resume();
         ui.post(tick);
-        Weather.show(this, weather, px(32));
-        Weather.refresh(this, false, () -> Weather.show(this, weather, px(32)));
+        Weather.show(this, weather, px(26));
+        Weather.refresh(this, false, () -> Weather.show(this, weather, px(26)));
     }
 
     @Override
@@ -259,7 +259,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         TextClock clock = new TextClock(this);
         clock.setFormat24Hour("HH:mm");
         clock.setFormat12Hour("HH:mm");
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, 104 * u);
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, 64 * u);
         clock.setTextColor(Color.WHITE);
         clock.setTypeface(Ui.weight(300));
         clock.setIncludeFontPadding(false);
@@ -267,23 +267,23 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         TextClock date = new TextClock(this);
         date.setFormat24Hour("M月d日 EEEE");
         date.setFormat12Hour("M月d日 EEEE");
-        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, 28 * u);
+        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, 22 * u);
         date.setTypeface(Ui.weight(500));
         date.setTextColor(Color.WHITE);
         date.setShadowLayer(16 * u, 0, 2 * u, 0x66000000);
-        weather = Ui.shadow(Ui.text(this, 26, 500, 0xC7FFFFFF));
+        weather = Ui.shadow(Ui.text(this, 22, 500, 0xC7FFFFFF));
         weather.setCompoundDrawablePadding(px(10));
         LinearLayout.LayoutParams end = new LinearLayout.LayoutParams(-2, -2);
         end.gravity = Gravity.END;
         clockBox.addView(clock, end);
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(end);
-        dl.topMargin = px(28);
+        dl.topMargin = px(4);
         clockBox.addView(date, dl);
         LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(end);
-        wl.topMargin = px(12);
+        wl.topMargin = px(2);
         clockBox.addView(weather, wl);
         FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP);
-        cl.topMargin = px(52);
+        cl.topMargin = px(40);
         cl.rightMargin = px(SIDE);
         root.addView(clockBox, cl);
 
@@ -359,7 +359,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         ring.setStroke(px(6), Color.WHITE);
         card.setOnFocusChangeListener((v, has) -> {
             card.setForeground(has ? ring : null);
-            Ui.scale(card, has ? 1.02f : 1f, has ? 28 * u : 0);
+            Ui.scale(card, has ? 1.01f : 1f, has ? 8 * u : 0);
             if (has) fname.setText(now != null ? now.title : "");
         });
         card.setPivotX(0);
@@ -607,12 +607,10 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         }
         final GradientDrawable ring = new GradientDrawable();
         ring.setCornerRadius(24 * u);
-        ring.setStroke(px(6), Color.WHITE);
-        t.setOutlineAmbientShadowColor(Ui.BLUE);
-        t.setOutlineSpotShadowColor(Ui.BLUE);
+        ring.setStroke(px(4), Color.WHITE);
         t.setOnFocusChangeListener((v, has) -> {
             t.setForeground(has ? ring : null);
-            Ui.scale(v, has ? 1.1f : 1f, has ? 44 * u : 0);
+            Ui.scale(v, has ? 1.06f : 1f, has ? 12 * u : 0);
             if (has) fname.setText(e.label);
         });
         t.setOnClickListener(v -> open(e));
@@ -826,7 +824,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         TvMenu.list(a, "天气城市", null, rows, true).show();
     }
 
-    void settings() { settings(this, () -> Weather.show(this, weather, px(32))); }
+    void settings() { settings(this, () -> Weather.show(this, weather, px(26))); }
 
     // ---------------------------------------------------------------- 焦点与滚动
 
@@ -905,7 +903,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
                 mBar.frac = dur > 0 ? pos / (float) dur : 0;
                 mBar.invalidate();
             }
-            Weather.refresh(MainActivity.this, false, () -> Weather.show(MainActivity.this, weather, px(32)));
+            Weather.refresh(MainActivity.this, false, () -> Weather.show(MainActivity.this, weather, px(26)));
             ui.postDelayed(this, 500);
         }
     };

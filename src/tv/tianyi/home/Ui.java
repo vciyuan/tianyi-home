@@ -117,6 +117,6 @@ public final class Ui {
 
     /** 焦点缩放动画：180ms · cubic-bezier(.2,0,0,1)。 */
     public static void scale(View v, float s, float z) {
-        v.animate().scaleX(s).scaleY(s).translationZ(z).setDuration(180).setInterpolator(EASE).start();
+        v.animate().scaleX(s).scaleY(s).translationZ(z).setDuration(150).setInterpolator(EASE).start();
     }
 }

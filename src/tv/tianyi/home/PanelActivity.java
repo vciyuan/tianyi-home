@@ -73,8 +73,8 @@ public class PanelActivity extends Activity {
         new Thread(this::loadRecents).start();
 
         panel.setAlpha(0f);
-        panel.setTranslationY(px(48));
-        panel.animate().alpha(1f).translationY(0).setDuration(250).setInterpolator(Ui.EASE).start();
+        panel.setTranslationY(px(20));
+        panel.animate().alpha(1f).translationY(0).setDuration(180).setInterpolator(Ui.EASE).start();
     }
 
     private int px(float v) { return Math.round(v * u); }
@@ -145,7 +145,7 @@ public class PanelActivity extends Activity {
             int c = has ? Ui.INK : fg;
             t.setTextColor(c);
             if (gv != null) gv.setImageTintList(ColorStateList.valueOf(c));
-            Ui.scale(x, has ? 1.05f : 1f, has ? 16 * u : 0);
+            Ui.scale(x, has ? 1.03f : 1f, 0);
         });
         v.setOnClickListener(x -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, px(64));
@@ -176,7 +176,7 @@ public class PanelActivity extends Activity {
             int c = has ? Ui.INK : Color.WHITE;
             t.setTextColor(c);
             iv.setImageTintList(ColorStateList.valueOf(c));
-            Ui.scale(x, has ? 1.06f : 1f, has ? 16 * u : 0);
+            Ui.scale(x, has ? 1.04f : 1f, 0);
         });
         v.setOnClickListener(x -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(156), px(116));
