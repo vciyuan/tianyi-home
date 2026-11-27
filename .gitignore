@@ -3,3 +3,4 @@ private/
 *.keystore
 *.jks
 .DS_Store
+CLAUDE.md

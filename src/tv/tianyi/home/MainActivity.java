@@ -73,6 +73,8 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Music.Now now;
     private Music.Song song;
+    private WallView wall;
+    static java.lang.ref.WeakReference<MainActivity> current;
 
     static final class Entry {
         String key, label, pkg, folder;
@@ -93,7 +95,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         prefs = getSharedPreferences("home", MODE_PRIVATE);
         migrate();
         buildUi();
-        if (prefs.getBoolean("demo", false)) root.setBackground(demoBg());
+        if (prefs.getBoolean("demo", false)) { root.setBackground(demoBg()); wall.setVisibility(View.GONE); }
         applyDemo(getIntent());
         reload();
         IntentFilter f = new IntentFilter();
@@ -144,6 +146,8 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
     protected void onResume() {
         super.onResume();
         MusicMonitor.get(this).add(this);
+        current = new java.lang.ref.WeakReference<>(this);
+        wall.resume();
         ui.post(tick);
         Weather.show(this, weather, px(26));
         Weather.refresh(this, false, () -> Weather.show(this, weather, px(26)));
@@ -153,6 +157,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
     protected void onPause() {
         super.onPause();
         MusicMonitor.get(this).remove(this);
+        wall.pause();
         ui.removeCallbacks(tick);
     }
 
@@ -184,7 +189,8 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
         if (i == null || !i.hasExtra("demo")) return;
         boolean on = i.getBooleanExtra("demo", false);
         prefs.edit().putBoolean("demo", on).apply();
-        root.setBackground(on ? demoBg() : null);
+        root.setBackground(on ? demoBg() : new android.graphics.drawable.ColorDrawable(Color.BLACK));
+        wall.setVisibility(on ? View.GONE : View.VISIBLE);
     }
 
     @Override
@@ -224,7 +230,10 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
     private void buildUi() {
         root = new FrameLayout(this);
         root.setClipChildren(false);
+        root.setBackgroundColor(Color.BLACK);
         setContentView(root);
+        wall = new WallView(this);
+        root.addView(wall, new FrameLayout.LayoutParams(-1, -1));
 
         View topShade = new View(this);
         topShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x66000000, 0x00000000}));
@@ -855,6 +864,42 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
 
     static final int[] SAVER_STEPS = {0, 2, 5, 10, 15, 30};
 
+    /** 供快捷面板调用：下一张 / 不再显示这张。 */
+    static void wallNext(boolean exclude) {
+        MainActivity a = current == null ? null : current.get();
+        if (a == null) return;
+        if (exclude) a.wall.excludeCurrent(); else a.wall.advance();
+    }
+
+    /** 壁纸设置。 */
+    static void wallSettings(final Activity a) {
+        final WallEngine e = new WallEngine(a);
+        final int n = e.pool().size();
+        List<String> items = Arrays.asList(
+                "切换间隔：" + fmtMin(e.intervalMin()),
+                (e.onHome() ? "✓ " : "　 ") + "每次回到桌面换一张",
+                (e.kenBurns() ? "✓ " : "　 ") + "缓慢推拉动效",
+                "壁纸库：" + n + " 张（/sdcard/Pictures/Wallpapers）",
+                "恢复已隐藏的壁纸（" + e.excludedCount() + "）");
+        dialog(a, "壁纸", items, w -> {
+            switch (w) {
+                case 0: {
+                    int i = 0;
+                    for (int k = 0; k < WallEngine.INTERVALS.length; k++) if (WallEngine.INTERVALS[k] == e.intervalMin()) i = k;
+                    e.setInterval(WallEngine.INTERVALS[(i + 1) % WallEngine.INTERVALS.length]);
+                    break;
+                }
+                case 1: e.setOnHome(!e.onHome()); break;
+                case 2: e.setKenBurns(!e.kenBurns()); break;
+                case 4: e.clearExcluded(); break;
+                default: return;
+            }
+            wallSettings(a);
+        });
+    }
+
+    static String fmtMin(int m) { return m < 60 ? m + " 分钟" : (m / 60) + " 小时"; }
+
     void settings() { settings(this, () -> Weather.show(this, weather, px(26))); }
 
     /** 桌面设置（桌面与快捷面板共用）。 */
@@ -869,6 +914,7 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
                 (air ? "✓ " : "　 ") + "AirPlay 接收端保持开启",
                 "屏保：" + (saver == 0 ? "关闭" : "闲置 " + saver + " 分钟后"),
                 "天气城市：" + Weather.city(a),
+                "壁纸…",
                 "立即启动屏保",
                 "ADB 状态：" + Adb.get(a).status);
         dialog(a, "桌面设置", items, which -> {
@@ -893,7 +939,8 @@ public class MainActivity extends Activity implements MusicMonitor.Listener {
                     });
                     return;
                 }
-                case 5: a.startActivity(new Intent(a, SaverActivity.class)); return;
+                case 5: wallSettings(a); return;
+                case 6: a.startActivity(new Intent(a, SaverActivity.class)); return;
                 default: return;
             }
             settings(a, weatherChanged);

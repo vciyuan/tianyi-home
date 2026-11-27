@@ -112,7 +112,7 @@ public class SaverActivity extends Activity implements MusicMonitor.Listener {
         root.addView(lyricBox, ll);
 
         if (getSharedPreferences("home", MODE_PRIVATE).getBoolean("demo", false)) root.setBackground(MainActivity.demoBg());
-        files = getSharedPreferences("home", MODE_PRIVATE).getBoolean("demo", false) ? new java.util.ArrayList<>() : Wallpapers.list();
+        files = getSharedPreferences("home", MODE_PRIVATE).getBoolean("demo", false) ? new java.util.ArrayList<>() : saverFiles();
         Collections.shuffle(files);
         ui.post(next);
         weather.setCompoundDrawablePadding(px(10));
@@ -121,6 +121,13 @@ public class SaverActivity extends Activity implements MusicMonitor.Listener {
     }
 
     private int px(float v) { return Math.round(v * u); }
+
+    /** 屏保沿用桌面壁纸库（已排除的不显示），随机顺序。 */
+    private List<File> saverFiles() {
+        List<File> l = new java.util.ArrayList<>();
+        for (String s : new WallEngine(this).pool()) l.add(new File(s));
+        return l;
+    }
 
     private final Runnable next = new Runnable() {
         @Override public void run() {

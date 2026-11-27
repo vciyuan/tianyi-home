@@ -215,6 +215,8 @@ public class PanelActivity extends Activity {
         item(actRow, null, R.drawable.ic_lyrics, "全屏歌词", 0, false, () -> { startActivity(new Intent(this, LyricsActivity.class)); finish(); });
         item(actRow, null, R.drawable.ic_play_pause, "播放/暂停", 0, false, () -> m.media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
         item(actRow, null, R.drawable.ic_skip_next, "下一首", 0, false, () -> m.media(KeyEvent.KEYCODE_MEDIA_NEXT));
+        item(actRow, null, R.drawable.ic_wallpaper, "下一张壁纸", 0, false, () -> MainActivity.wallNext(false));
+        item(actRow, null, R.drawable.ic_hide_image, "不再显示这张", 0, false, () -> MainActivity.wallNext(true));
         item(actRow, null, R.drawable.ic_bedtime, "屏保", 0, false, () -> { startActivity(new Intent(this, SaverActivity.class)); finish(); });
         item(actRow, null, R.drawable.ic_home, "回到桌面", 0, false, () -> {
             startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
